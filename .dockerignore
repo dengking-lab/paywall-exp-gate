@@ -1,0 +1,11 @@
+.git
+.github
+.agents
+__pycache__
+*.py[cod]
+dist
+build
+*.egg-info
+tests
+site
+.DS_Store

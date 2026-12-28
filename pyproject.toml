@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "paywall-exp-gate"
+version = "0.1.0"
+description = "Zero-dependency frequentist paywall & pricing A/B experiment statistical decision gate (CLI + MCP + Skill + Web UI)."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [{ name = "dengking-lab" }]
+dependencies = []
+keywords = ["paywall", "pricing", "ab-testing", "experimentation", "statistics", "mcp", "cli"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Mathematics",
+]
+
+[project.scripts]
+paywall-exp-gate = "paywall_exp_gate.cli:main"
+
+[project.urls]
+Homepage = "https://dengking-lab.github.io/paywall-exp-gate/"
+Repository = "https://github.com/dengking-lab/paywall-exp-gate"
+
+[tool.setuptools.packages.find]
+include = ["paywall_exp_gate*"]

@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "run_command", "command": "echo 'Reminder: confirm with user before git push or public repo creation.' >&2" }
+    ],
+    "Stop": [
+      { "command": "python3 -W default -m unittest discover -s tests -v" }
+    ]
+  }
+}

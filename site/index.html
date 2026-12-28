@@ -1,0 +1,1387 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Zero-upload local paywall and pricing A/B experiment statistical decision gate (SHIP / HOLD / ROLL_BACK).">
+  <title>paywall-exp-gate — Pricing &amp; Paywall A/B Decision Gate</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --bg: #f3f5f8;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #d9e1ec;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #0f766e;
+      --accent-soft: #e6f4f1;
+      --ship: #047857;
+      --ship-bg: #ecfdf5;
+      --ship-border: #a7f3d0;
+      --hold: #b45309;
+      --hold-bg: #fffbeb;
+      --hold-border: #fde68a;
+      --rollback: #b91c1c;
+      --rollback-bg: #fef2f2;
+      --rollback-border: #fecaca;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 14px rgba(15, 23, 42, 0.04);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+
+    .wrap {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+    }
+
+    header.topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.45rem;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .pill-tag {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid #b8ded7;
+      border-radius: 999px;
+      padding: 2px 9px;
+      letter-spacing: 0.01em;
+    }
+
+    .brand p {
+      margin: 4px 0 0;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    .lang-switch {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 9px;
+      padding: 3px;
+      gap: 3px;
+    }
+
+    .lang-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .lang-btn.active {
+      background: var(--text);
+      color: #ffffff;
+    }
+
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .preset-label {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+
+    .preset-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 8px 13px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .preset-btn:hover {
+      border-color: var(--accent);
+      background: var(--surface-alt);
+    }
+
+    .preset-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: #0b5c56;
+    }
+
+    main.grid {
+      display: grid;
+      grid-template-columns: minmax(300px, 410px) minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 18px;
+      min-width: 0;
+    }
+
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .group-title {
+      margin: 14px 0 8px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .group-title:first-of-type {
+      margin-top: 0;
+    }
+
+    .field-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .field.full {
+      grid-column: 1 / -1;
+    }
+
+    .field label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #334155;
+    }
+
+    .field input {
+      width: 100%;
+      min-width: 0;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 0.9rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .field input:focus {
+      outline: 2px solid #99f6e4;
+      border-color: var(--accent);
+      background: #ffffff;
+    }
+
+    details.optional-box {
+      margin-top: 14px;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+    }
+
+    details.optional-box summary {
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--muted);
+      user-select: none;
+      margin-bottom: 8px;
+    }
+
+    .results-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    .verdict-card {
+      border-width: 2px;
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .verdict-card.ship {
+      background: var(--ship-bg);
+      border-color: var(--ship-border);
+    }
+
+    .verdict-card.hold {
+      background: var(--hold-bg);
+      border-color: var(--hold-border);
+    }
+
+    .verdict-card.rollback {
+      background: var(--rollback-bg);
+      border-color: var(--rollback-border);
+    }
+
+    .verdict-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .verdict-badge {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 8px;
+      font-weight: 800;
+      font-size: 1.15rem;
+      letter-spacing: 0.04em;
+      color: #ffffff;
+    }
+
+    .verdict-badge.ship {
+      background: var(--ship);
+    }
+
+    .verdict-badge.hold {
+      background: var(--hold);
+    }
+
+    .verdict-badge.rollback {
+      background: var(--rollback);
+    }
+
+    .impact-box {
+      text-align: right;
+    }
+
+    .impact-label {
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .impact-value {
+      font-size: 1.45rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .impact-sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .verdict-reason {
+      margin: 10px 0 0;
+      font-size: 0.93rem;
+      font-weight: 500;
+      color: #1e293b;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+    }
+
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow: var(--shadow);
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .kpi-title {
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .kpi-main {
+      margin-top: 6px;
+      font-size: 1.2rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.01em;
+    }
+
+    .kpi-sub {
+      margin-top: 4px;
+      font-size: 0.79rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .progress-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .progress-track {
+      height: 12px;
+      width: 100%;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      border-radius: 999px;
+      transition: width 0.2s ease, background 0.2s ease;
+    }
+
+    .progress-fill.warn {
+      background: #d97706;
+    }
+
+    .progress-meta {
+      margin-top: 6px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .findings-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .finding-item {
+      border: 1px solid var(--border);
+      border-left-width: 4px;
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: var(--surface-alt);
+      overflow-wrap: anywhere;
+    }
+
+    .finding-item.high {
+      border-left-color: var(--rollback);
+    }
+
+    .finding-item.medium {
+      border-left-color: var(--hold);
+    }
+
+    .finding-item.clean {
+      border-left-color: var(--ship);
+    }
+
+    .finding-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 0.88rem;
+    }
+
+    .code-chip {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.75rem;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: #e2e8f0;
+      color: #0f172a;
+    }
+
+    .finding-detail {
+      margin: 4px 0 0;
+      font-size: 0.83rem;
+      color: var(--muted);
+    }
+
+    .error-banner {
+      display: none;
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: var(--rollback-bg);
+      border: 1px solid var(--rollback-border);
+      color: var(--rollback);
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+
+    .caveat-box {
+      font-size: 0.81rem;
+      color: var(--muted);
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: 10px;
+      padding: 10px 14px;
+    }
+
+    footer {
+      margin-top: 26px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.83rem;
+      color: var(--muted);
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    footer a {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    footer a:hover {
+      text-decoration: underline;
+    }
+
+    @media (max-width: 900px) {
+      main.grid {
+        grid-template-columns: 1fr;
+      }
+      .impact-box {
+        text-align: left;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .wrap {
+        padding: 14px 12px 28px;
+      }
+      .field-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <h1>
+          <span>paywall-exp-gate</span>
+          <span class="pill-tag" data-i18n="badge">Local · Zero Upload</span>
+        </h1>
+        <p data-i18n="subtitle">Frequentist paywall &amp; pricing A/B decision gate: SHIP, HOLD, or ROLL_BACK with revenue behind it.</p>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language switcher">
+        <button type="button" class="lang-btn active" id="btn-en">EN</button>
+        <button type="button" class="lang-btn" id="btn-zh">中文</button>
+      </div>
+    </header>
+
+    <div class="presets">
+      <span class="preset-label" data-i18n="presets_label">Presets:</span>
+      <button type="button" class="preset-btn active" id="preset-ship" data-i18n="preset_ship">Winning Price Test -&gt; SHIP</button>
+      <button type="button" class="preset-btn" id="preset-srm" data-i18n="preset_srm">Broken Split -&gt; HOLD (SRM)</button>
+      <button type="button" class="preset-btn" id="preset-refund" data-i18n="preset_refund">Refund Spike -&gt; ROLL_BACK</button>
+    </div>
+
+    <main class="grid">
+      <section class="card" aria-labelledby="inputs-heading">
+        <h2 id="inputs-heading" data-i18n="inputs_title">Experiment Inputs</h2>
+
+        <div class="group-title" data-i18n="group_traffic">Traffic &amp; Conversions</div>
+        <div class="field-grid">
+          <div class="field">
+            <label for="control-visitors" data-i18n="lbl_cv">Control Visitors</label>
+            <input id="control-visitors" type="number" min="1" step="1" value="20000">
+          </div>
+          <div class="field">
+            <label for="variant-visitors" data-i18n="lbl_vv">Variant Visitors</label>
+            <input id="variant-visitors" type="number" min="1" step="1" value="20000">
+          </div>
+          <div class="field">
+            <label for="control-conversions" data-i18n="lbl_cc">Control Conversions</label>
+            <input id="control-conversions" type="number" min="0" step="1" value="800">
+          </div>
+          <div class="field">
+            <label for="variant-conversions" data-i18n="lbl_vc">Variant Conversions</label>
+            <input id="variant-conversions" type="number" min="0" step="1" value="760">
+          </div>
+        </div>
+
+        <div class="group-title" data-i18n="group_pricing">Pricing &amp; Monthly Scale</div>
+        <div class="field-grid">
+          <div class="field">
+            <label for="control-price" data-i18n="lbl_cp">Control Price ($)</label>
+            <input id="control-price" type="number" min="0" step="0.5" value="29">
+          </div>
+          <div class="field">
+            <label for="variant-price" data-i18n="lbl_vp">Variant Price ($)</label>
+            <input id="variant-price" type="number" min="0" step="0.5" value="39">
+          </div>
+          <div class="field full">
+            <label for="monthly-visitors" data-i18n="lbl_mv">Monthly Visitors</label>
+            <input id="monthly-visitors" type="number" min="0" step="1000" value="100000">
+          </div>
+        </div>
+
+        <div class="group-title" data-i18n="group_guardrails">Guardrails &amp; Thresholds</div>
+        <div class="field-grid">
+          <div class="field">
+            <label for="control-refund" data-i18n="lbl_cr">Control Refund (%)</label>
+            <input id="control-refund" type="number" min="0" max="100" step="0.1" value="2.0">
+          </div>
+          <div class="field">
+            <label for="variant-refund" data-i18n="lbl_vr">Variant Refund (%)</label>
+            <input id="variant-refund" type="number" min="0" max="100" step="0.1" value="2.1">
+          </div>
+          <div class="field">
+            <label for="expected-split" data-i18n="lbl_split">Expected Control Split (%)</label>
+            <input id="expected-split" type="number" min="1" max="99" step="1" value="50">
+          </div>
+          <div class="field">
+            <label for="max-guardrail" data-i18n="lbl_max_g">Max Regression (pp)</label>
+            <input id="max-guardrail" type="number" min="0" step="0.1" value="1.0">
+          </div>
+          <div class="field">
+            <label for="alpha" data-i18n="lbl_alpha">Alpha</label>
+            <input id="alpha" type="number" min="0.001" max="0.25" step="0.005" value="0.05">
+          </div>
+          <div class="field">
+            <label for="power" data-i18n="lbl_power">Power</label>
+            <input id="power" type="number" min="0.5" max="0.99" step="0.05" value="0.80">
+          </div>
+          <div class="field full">
+            <label for="mde-pct" data-i18n="lbl_mde">Target Relative MDE (%)</label>
+            <input id="mde-pct" type="number" min="1" max="200" step="1" value="15">
+          </div>
+        </div>
+
+        <details class="optional-box">
+          <summary data-i18n="optional_toggle">Optional: Churn Rate &amp; Direct Revenue Overrides</summary>
+          <div class="field-grid">
+            <div class="field">
+              <label for="control-churn" data-i18n="lbl_cchurn">Control Churn (%)</label>
+              <input id="control-churn" type="number" min="0" max="100" step="0.1" placeholder="Optional">
+            </div>
+            <div class="field">
+              <label for="variant-churn" data-i18n="lbl_vchurn">Variant Churn (%)</label>
+              <input id="variant-churn" type="number" min="0" max="100" step="0.1" placeholder="Optional">
+            </div>
+            <div class="field">
+              <label for="control-revenue" data-i18n="lbl_crev">Control Revenue ($)</label>
+              <input id="control-revenue" type="number" min="0" step="10" placeholder="Optional">
+            </div>
+            <div class="field">
+              <label for="variant-revenue" data-i18n="lbl_vrev">Variant Revenue ($)</label>
+              <input id="variant-revenue" type="number" min="0" step="10" placeholder="Optional">
+            </div>
+          </div>
+        </details>
+
+        <div class="error-banner" id="error-banner" role="alert"></div>
+      </section>
+
+      <section class="results-stack" aria-live="polite">
+        <div class="card verdict-card ship" id="verdict-card">
+          <div class="verdict-head">
+            <div>
+              <div class="verdict-badge ship" id="verdict-badge">SHIP</div>
+            </div>
+            <div class="impact-box">
+              <div class="impact-label" data-i18n="monthly_impact_label">Projected Monthly Revenue Impact</div>
+              <div class="impact-value" id="monthly-impact">+$0</div>
+              <div class="impact-sub" id="annual-impact">$0 / yr</div>
+            </div>
+          </div>
+          <p class="verdict-reason" id="verdict-reason"></p>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-title" data-i18n="kpi_srm">SRM Check (df=1)</div>
+            <div class="kpi-main" id="kpi-srm-val">p = 1.000</div>
+            <div class="kpi-sub" id="kpi-srm-sub">chi2 = 0.00</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-title" data-i18n="kpi_conv">Conversion Z-Test</div>
+            <div class="kpi-main" id="kpi-conv-val">z = 0.00</div>
+            <div class="kpi-sub" id="kpi-conv-sub">p = 1.000</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-title" data-i18n="kpi_ci">95% CI (CR Lift)</div>
+            <div class="kpi-main" id="kpi-ci-val">[0.00, 0.00] pp</div>
+            <div class="kpi-sub" id="kpi-ci-sub">4.00% -&gt; 4.00%</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-title" data-i18n="kpi_rpv">RPV Delta</div>
+            <div class="kpi-main" id="kpi-rpv-val">+$0.000</div>
+            <div class="kpi-sub" id="kpi-rpv-sub">p = 1.000</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="progress-header">
+            <strong data-i18n="power_title">Sample-Size Progress (per arm)</strong>
+            <span id="power-ratio">0 / 0 (0%)</span>
+          </div>
+          <div class="progress-track" role="progressbar" id="power-bar-wrap" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="progress-fill" id="power-bar"></div>
+          </div>
+          <div class="progress-meta" id="power-meta"></div>
+        </div>
+
+        <div class="card">
+          <h2 data-i18n="findings_title">Gate Findings</h2>
+          <ul class="findings-list" id="findings-list"></ul>
+        </div>
+
+        <div class="caveat-box" id="caveat-box"></div>
+      </section>
+    </main>
+
+    <footer>
+      <div data-i18n="footer_note">100% client-side computation. No data leaves your browser. MIT License.</div>
+      <div class="footer-links">
+        <a href="https://github.com/dengking-lab/paywall-exp-gate">GitHub: paywall-exp-gate</a>
+        <a href="https://dengking-lab.github.io/oss-radar/">oss-radar</a>
+        <a href="https://dengking-lab.github.io/prompt-bench-diff/">prompt-bench-diff</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var I18N = {
+        en: {
+          badge: "Local · Zero Upload",
+          subtitle: "Frequentist paywall & pricing A/B decision gate: SHIP, HOLD, or ROLL_BACK with revenue behind it.",
+          presets_label: "Presets:",
+          preset_ship: "Winning Price Test -> SHIP",
+          preset_srm: "Broken Split -> HOLD (SRM)",
+          preset_refund: "Refund Spike -> ROLL_BACK",
+          inputs_title: "Experiment Inputs",
+          group_traffic: "Traffic & Conversions",
+          lbl_cv: "Control Visitors",
+          lbl_vv: "Variant Visitors",
+          lbl_cc: "Control Conversions",
+          lbl_vc: "Variant Conversions",
+          group_pricing: "Pricing & Monthly Scale",
+          lbl_cp: "Control Price ($)",
+          lbl_vp: "Variant Price ($)",
+          lbl_mv: "Monthly Visitors",
+          group_guardrails: "Guardrails & Thresholds",
+          lbl_cr: "Control Refund (%)",
+          lbl_vr: "Variant Refund (%)",
+          lbl_split: "Expected Control Split (%)",
+          lbl_max_g: "Max Regression (pp)",
+          lbl_alpha: "Alpha",
+          lbl_power: "Power",
+          lbl_mde: "Target Relative MDE (%)",
+          optional_toggle: "Optional: Churn Rate & Direct Revenue Overrides",
+          lbl_cchurn: "Control Churn (%)",
+          lbl_vchurn: "Variant Churn (%)",
+          lbl_crev: "Control Revenue ($)",
+          lbl_vrev: "Variant Revenue ($)",
+          monthly_impact_label: "Projected Monthly Revenue Impact",
+          kpi_srm: "SRM Check (df=1)",
+          kpi_conv: "Conversion Z-Test",
+          kpi_ci: "95% CI (CR Lift)",
+          kpi_rpv: "RPV Delta",
+          power_title: "Sample-Size Progress (per arm)",
+          findings_title: "Gate Findings",
+          footer_note: "100% client-side computation. No data leaves your browser. MIT License.",
+          caveat: "Caveat: Fixed-horizon frequentist math (chi-square SRM, two-proportion z-test, Welch-style RPV check). Does not replace sequential or Bayesian testing when peeking continuously before reaching planned sample size.",
+          no_findings_title: "All statistical checks passed",
+          no_findings_detail: "No SRM mismatch, no guardrail breach, and sample size meets the fixed-horizon target.",
+          yr_suffix: "/ yr",
+          power_done: "Adequately powered for the configured MDE, alpha, and power.",
+          power_rem: "more visitors needed per arm before a fixed-horizon SHIP call."
+        },
+        zh: {
+          badge: "纯本地 · 零上传",
+          subtitle: "频率学派付费墙与定价 A/B 实验决策门禁：用真实收入数据输出 SHIP、HOLD 或 ROLL_BACK。",
+          presets_label: "预设场景：",
+          preset_ship: "涨价胜出 -> SHIP",
+          preset_srm: "分流异常 -> HOLD (SRM)",
+          preset_refund: "退款飙升 -> ROLL_BACK",
+          inputs_title: "实验参数输入",
+          group_traffic: "流量与转化",
+          lbl_cv: "对照组访客数",
+          lbl_vv: "实验组访客数",
+          lbl_cc: "对照组转化数",
+          lbl_vc: "实验组转化数",
+          group_pricing: "定价与月流量规模",
+          lbl_cp: "对照组价格 ($)",
+          lbl_vp: "实验组价格 ($)",
+          lbl_mv: "预计月访客数",
+          group_guardrails: "护栏与检验阈值",
+          lbl_cr: "对照组退款率 (%)",
+          lbl_vr: "实验组退款率 (%)",
+          lbl_split: "预期对照组分流 (%)",
+          lbl_max_g: "最大允许回退 (pp)",
+          lbl_alpha: "显著性水平 Alpha",
+          lbl_power: "统计功效 Power",
+          lbl_mde: "目标相对 MDE (%)",
+          optional_toggle: "可选：流失率与直接收入覆盖",
+          lbl_cchurn: "对照组流失率 (%)",
+          lbl_vchurn: "实验组流失率 (%)",
+          lbl_crev: "对照组总收入 ($)",
+          lbl_vrev: "实验组总收入 ($)",
+          monthly_impact_label: "预计月度收入影响",
+          kpi_srm: "SRM 检验 (df=1)",
+          kpi_conv: "转化率 Z 检验",
+          kpi_ci: "95% 置信区间 (转化提升)",
+          kpi_rpv: "单访客收入差 (RPV)",
+          power_title: "样本量进度（每组）",
+          findings_title: "门禁发现项",
+          footer_note: "100% 浏览器本地计算，不上传任何数据。MIT 协议。",
+          caveat: "说明：采用固定样本量频率学派统计检验（卡方 SRM、双比例 z 检验、Welch 风格 RPV 近似检验）。若在达到计划样本量前持续偷看结果，本工具不替代序贯检验或贝叶斯检验。",
+          no_findings_title: "所有统计门禁均通过",
+          no_findings_detail: "无 SRM 失衡，护栏指标正常，样本量已满足固定周期检验目标。",
+          yr_suffix: "/ 年",
+          power_done: "样本量已满足当前 MDE、alpha 与 power 的固定周期要求。",
+          power_rem: "每组仍需补充的访客数，达到后再做上线判断。"
+        }
+      };
+
+      var PRESETS = {
+        ship: {
+          controlVisitors: 20000,
+          variantVisitors: 20000,
+          controlConversions: 800,
+          variantConversions: 760,
+          controlPrice: 29,
+          variantPrice: 39,
+          monthlyVisitors: 100000,
+          controlRefund: 2.0,
+          variantRefund: 2.1,
+          expectedSplit: 50,
+          maxGuardrail: 1.0,
+          alpha: 0.05,
+          power: 0.80,
+          mdePct: 15,
+          controlChurn: "",
+          variantChurn: "",
+          controlRevenue: "",
+          variantRevenue: ""
+        },
+        srm: {
+          controlVisitors: 20000,
+          variantVisitors: 18800,
+          controlConversions: 800,
+          variantConversions: 880,
+          controlPrice: 29,
+          variantPrice: 29,
+          monthlyVisitors: 100000,
+          controlRefund: 2.0,
+          variantRefund: 2.0,
+          expectedSplit: 50,
+          maxGuardrail: 1.0,
+          alpha: 0.05,
+          power: 0.80,
+          mdePct: 15,
+          controlChurn: "",
+          variantChurn: "",
+          controlRevenue: "",
+          variantRevenue: ""
+        },
+        refund: {
+          controlVisitors: 20000,
+          variantVisitors: 20000,
+          controlConversions: 800,
+          variantConversions: 960,
+          controlPrice: 29,
+          variantPrice: 29,
+          monthlyVisitors: 100000,
+          controlRefund: 2.0,
+          variantRefund: 4.8,
+          expectedSplit: 50,
+          maxGuardrail: 1.0,
+          alpha: 0.05,
+          power: 0.80,
+          mdePct: 15,
+          controlChurn: "",
+          variantChurn: "",
+          controlRevenue: "",
+          variantRevenue: ""
+        }
+      };
+
+      var lang = "en";
+
+      function erfc(x) {
+        if (x === 0) return 1.0;
+        var z = Math.abs(x);
+        var t = 1.0 / (1.0 + 0.5 * z);
+        var r = t * Math.exp(
+          -z * z - 1.26551223 + t * (
+            1.00002368 + t * (
+              0.37409196 + t * (
+                0.09678418 + t * (
+                  -0.18628806 + t * (
+                    0.27886807 + t * (
+                      -1.13520398 + t * (
+                        1.48851587 + t * (
+                          -0.82215223 + t * 0.17087277
+                        )
+                      )
+                    )
+                  )
+                )
+              )
+            )
+          )
+        );
+        return x >= 0 ? r : 2.0 - r;
+      }
+
+      function normPpf(p) {
+        var a = [
+          -39.69683028665376, 220.9460984245205, -275.9285104469687,
+          138.3577518672690, -30.66479806614716, 2.506628277459239
+        ];
+        var b = [
+          -54.47609879822406, 161.5858368580409, -155.6989798598866,
+          66.80131188771972, -13.28068155288572
+        ];
+        var c = [
+          -0.007784894002430293, -0.3223964580411365, -2.400758277161838,
+          -2.549732539343734, 4.374664141464968, 2.938163982698783
+        ];
+        var d = [
+          0.007784695709041462, 0.3224671290700398, 2.445134137142996,
+          3.754408661907416
+        ];
+        var pLow = 0.02425;
+        var pHigh = 1.0 - pLow;
+        var q, r, num, den;
+        if (p < pLow) {
+          q = Math.sqrt(-2.0 * Math.log(p));
+          num = ((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5];
+          den = (((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0;
+          return num / den;
+        }
+        if (p <= pHigh) {
+          q = p - 0.5;
+          r = q * q;
+          num = (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q;
+          den = ((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1.0;
+          return num / den;
+        }
+        q = Math.sqrt(-2.0 * Math.log(1.0 - p));
+        num = ((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5];
+        den = (((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0;
+        return -(num / den);
+      }
+
+      function fmtP(p) {
+        if (p < 0.0001) return p.toExponential(2);
+        return p.toFixed(5);
+      }
+
+      function fmtCurrency(val, decimals) {
+        var sign = val < 0 ? "-" : "+";
+        var abs = Math.abs(val);
+        return sign + "$" + abs.toLocaleString("en-US", {
+          minimumFractionDigits: decimals,
+          maximumFractionDigits: decimals
+        });
+      }
+
+      function el(id) {
+        return document.getElementById(id);
+      }
+
+      function readOptionalNumber(id) {
+        var raw = el(id).value.trim();
+        if (raw === "") return null;
+        var v = Number(raw);
+        return Number.isFinite(v) ? v : NaN;
+      }
+
+      function readInputs() {
+        return {
+          nC: Number(el("control-visitors").value),
+          nV: Number(el("variant-visitors").value),
+          convC: Number(el("control-conversions").value),
+          convV: Number(el("variant-conversions").value),
+          priceC: Number(el("control-price").value),
+          priceV: Number(el("variant-price").value),
+          monthlyVisitors: Number(el("monthly-visitors").value),
+          refundC: readOptionalNumber("control-refund"),
+          refundV: readOptionalNumber("variant-refund"),
+          expectedSplitPct: Number(el("expected-split").value),
+          maxGuardrailPp: Number(el("max-guardrail").value),
+          alpha: Number(el("alpha").value),
+          power: Number(el("power").value),
+          mdePct: Number(el("mde-pct").value),
+          churnC: readOptionalNumber("control-churn"),
+          churnV: readOptionalNumber("variant-churn"),
+          revC: readOptionalNumber("control-revenue"),
+          revV: readOptionalNumber("variant-revenue")
+        };
+      }
+
+      function evaluate(inp) {
+        if (!Number.isInteger(inp.nC) || inp.nC < 1 || !Number.isInteger(inp.nV) || inp.nV < 1) {
+          throw new Error(lang === "zh" ? "访客数必须为正整数。" : "Visitor counts must be positive integers.");
+        }
+        if (!Number.isInteger(inp.convC) || inp.convC < 0 || inp.convC > inp.nC ||
+            !Number.isInteger(inp.convV) || inp.convV < 0 || inp.convV > inp.nV) {
+          throw new Error(lang === "zh" ? "转化数必须为 0 到访客数之间的整数。" : "Conversions must be integers between 0 and visitors.");
+        }
+        if (!Number.isFinite(inp.priceC) || inp.priceC < 0 || !Number.isFinite(inp.priceV) || inp.priceV < 0) {
+          throw new Error(lang === "zh" ? "价格不能为负数。" : "Prices must be non-negative.");
+        }
+        if (!Number.isFinite(inp.monthlyVisitors) || inp.monthlyVisitors < 0) {
+          throw new Error(lang === "zh" ? "月访客数不能为负数。" : "Monthly visitors must be non-negative.");
+        }
+        if (!Number.isFinite(inp.expectedSplitPct) || inp.expectedSplitPct <= 0 || inp.expectedSplitPct >= 100) {
+          throw new Error(lang === "zh" ? "预期对照组分流比例需在 0% 到 100% 之间。" : "Expected control split must be between 0% and 100%.");
+        }
+        if (!Number.isFinite(inp.alpha) || inp.alpha <= 0 || inp.alpha >= 1 ||
+            !Number.isFinite(inp.power) || inp.power <= 0 || inp.power >= 1) {
+          throw new Error(lang === "zh" ? "Alpha 和 Power 需在 0 到 1 之间。" : "Alpha and Power must be strictly between 0 and 1.");
+        }
+        if (!Number.isFinite(inp.mdePct) || inp.mdePct <= 0) {
+          throw new Error(lang === "zh" ? "目标相对 MDE 必须大于 0。" : "Target relative MDE must be > 0.");
+        }
+        if (!Number.isFinite(inp.maxGuardrailPp) || inp.maxGuardrailPp < 0) {
+          throw new Error(lang === "zh" ? "护栏最大回退阈值不能为负。" : "Max guardrail regression must be >= 0.");
+        }
+        if ((inp.refundC === null) !== (inp.refundV === null) ||
+            (inp.refundC !== null && (Number.isNaN(inp.refundC) || inp.refundC < 0 || inp.refundC > 100 ||
+             Number.isNaN(inp.refundV) || inp.refundV < 0 || inp.refundV > 100))) {
+          throw new Error(lang === "zh" ? "请同时填写有效的对照组与实验组退款率 (0-100%)。" : "Provide both valid refund rates (0-100%) or leave both blank.");
+        }
+        if ((inp.churnC === null) !== (inp.churnV === null) ||
+            (inp.churnC !== null && (Number.isNaN(inp.churnC) || inp.churnC < 0 || inp.churnC > 100 ||
+             Number.isNaN(inp.churnV) || inp.churnV < 0 || inp.churnV > 100))) {
+          throw new Error(lang === "zh" ? "请同时填写有效的对照组与实验组流失率 (0-100%)。" : "Provide both valid churn rates (0-100%) or leave both blank.");
+        }
+        if ((inp.revC === null) !== (inp.revV === null) ||
+            (inp.revC !== null && (Number.isNaN(inp.revC) || inp.revC < 0 ||
+             Number.isNaN(inp.revV) || inp.revV < 0))) {
+          throw new Error(lang === "zh" ? "请同时填写非负的对照组与实验组收入。" : "Provide both non-negative revenues or leave both blank.");
+        }
+
+        var findings = [];
+        var totalN = inp.nC + inp.nV;
+        var splitC = inp.expectedSplitPct / 100.0;
+        var splitV = 1.0 - splitC;
+        var expC = totalN * splitC;
+        var expV = totalN * splitV;
+        var chi2 = ((inp.nC - expC) * (inp.nC - expC)) / expC + ((inp.nV - expV) * (inp.nV - expV)) / expV;
+        var srmP = chi2 <= 0 ? 1.0 : erfc(Math.sqrt(chi2 / 2.0));
+        var srmFail = srmP < 0.001;
+
+        if (srmFail) {
+          findings.push({
+            code: "PEG101",
+            severity: "high",
+            title: lang === "zh"
+              ? "检测到样本比例失衡 SRM (p=" + fmtP(srmP) + ")"
+              : "Sample Ratio Mismatch detected (p=" + fmtP(srmP) + ")",
+            detail: lang === "zh"
+              ? "观测分流 " + inp.nC.toLocaleString() + " / " + inp.nV.toLocaleString() + " 偏离预期 " + inp.expectedSplitPct.toFixed(1) + "% / " + (100 - inp.expectedSplitPct).toFixed(1) + "% (chi2=" + chi2.toFixed(2) + ")。"
+              : "Observed split " + inp.nC.toLocaleString() + " / " + inp.nV.toLocaleString() + " differs from expected " + inp.expectedSplitPct.toFixed(1) + "% / " + (100 - inp.expectedSplitPct).toFixed(1) + "% (chi2=" + chi2.toFixed(2) + ")."
+          });
+        }
+
+        var crC = inp.convC / inp.nC;
+        var crV = inp.convV / inp.nV;
+        var absLift = crV - crC;
+        var pPool = (inp.convC + inp.convV) / totalN;
+        var sePool = Math.sqrt(Math.max(0, pPool * (1 - pPool) * (1 / inp.nC + 1 / inp.nV)));
+        var zConv = sePool > 0 ? absLift / sePool : 0;
+        var pConv = sePool > 0 ? erfc(Math.abs(zConv) / Math.sqrt(2.0)) : (absLift === 0 ? 1.0 : 0.0);
+
+        var z95 = normPpf(0.975);
+        var seUnpooled = Math.sqrt(Math.max(0, (crC * (1 - crC)) / inp.nC + (crV * (1 - crV)) / inp.nV));
+        var ciLowPp = (absLift - z95 * seUnpooled) * 100.0;
+        var ciHighPp = (absLift + z95 * seUnpooled) * 100.0;
+
+        var revC = inp.revC !== null ? inp.revC : inp.convC * inp.priceC;
+        var revV = inp.revV !== null ? inp.revV : inp.convV * inp.priceV;
+        var effPriceC = inp.revC !== null ? (inp.convC > 0 ? revC / inp.convC : inp.priceC) : inp.priceC;
+        var effPriceV = inp.revV !== null ? (inp.convV > 0 ? revV / inp.convV : inp.priceV) : inp.priceV;
+
+        var rpvC = revC / inp.nC;
+        var rpvV = revV / inp.nV;
+        var rpvDelta = rpvV - rpvC;
+        var monthlyImpact = rpvDelta * inp.monthlyVisitors;
+        var annualImpact = monthlyImpact * 12.0;
+
+        var seRpv = Math.sqrt(Math.max(
+          0,
+          (effPriceC * effPriceC * crC * (1 - crC)) / inp.nC +
+          (effPriceV * effPriceV * crV * (1 - crV)) / inp.nV
+        ));
+        var zRpv = seRpv > 0 ? rpvDelta / seRpv : 0;
+        var pRpv = seRpv > 0 ? erfc(Math.abs(zRpv) / Math.sqrt(2.0)) : (rpvDelta === 0 ? 1.0 : 0.0);
+        var convFallback = inp.priceC === 0 && inp.priceV === 0 && revC === 0 && revV === 0;
+        var primaryDelta = convFallback ? absLift : rpvDelta;
+        var primaryP = convFallback ? pConv : pRpv;
+        var sigRpvDrop = primaryDelta < 0 && primaryP < inp.alpha;
+
+        if (sigRpvDrop) {
+          findings.push({
+            code: "PEG102",
+            severity: "high",
+            title: lang === "zh" ? "单访客收入 (RPV) 显著下降" : "Statistically significant revenue-per-visitor drop",
+            detail: lang === "zh"
+              ? "RPV 从 $" + rpvC.toFixed(4) + " 降至 $" + rpvV.toFixed(4) + " (p=" + fmtP(primaryP) + ")。"
+              : "RPV fell from $" + rpvC.toFixed(4) + " to $" + rpvV.toFixed(4) + " (p=" + fmtP(primaryP) + ")."
+          });
+        }
+
+        var anyGuardrail = false;
+        var severeGuardrail = false;
+        function checkGuardrail(labelEn, labelZh, cPct, vPct) {
+          if (cPct === null || vPct === null) return;
+          var diffPp = vPct - cPct;
+          if (diffPp > inp.maxGuardrailPp) {
+            anyGuardrail = true;
+            var sev = diffPp >= inp.maxGuardrailPp * 1.5;
+            if (sev) severeGuardrail = true;
+            findings.push({
+              code: "PEG103",
+              severity: "high",
+              title: lang === "zh"
+                ? "护栏告警：" + labelZh + "上升 +" + diffPp.toFixed(2) + " pp"
+                : "Guardrail breach: " + labelEn + " increased by +" + diffPp.toFixed(2) + " pp",
+              detail: lang === "zh"
+                ? cPct.toFixed(2) + "% -> " + vPct.toFixed(2) + "%（阈值 +" + inp.maxGuardrailPp.toFixed(2) + " pp），建议" + (sev ? "ROLL_BACK。" : "HOLD。")
+                : cPct.toFixed(2) + "% -> " + vPct.toFixed(2) + "% (threshold +" + inp.maxGuardrailPp.toFixed(2) + " pp); recommend " + (sev ? "ROLL_BACK." : "HOLD.")
+            });
+          }
+        }
+        checkGuardrail("Refund rate", "退款率", inp.refundC, inp.refundV);
+        checkGuardrail("Churn rate", "流失率", inp.churnC, inp.churnV);
+
+        var mdeRel = inp.mdePct / 100.0;
+        var requiredPerArm = 0;
+        var minArm = Math.min(inp.nC, inp.nV);
+        var underpowered = false;
+        var progressPct = 0;
+        if (crC > 0 && crC * (1 + mdeRel) < 1) {
+          var p2 = crC * (1 + mdeRel);
+          var pBar = 0.5 * (crC + p2);
+          var zA = normPpf(1 - inp.alpha / 2.0);
+          var zB = normPpf(inp.power);
+          var t0 = zA * Math.sqrt(2 * pBar * (1 - pBar));
+          var t1 = zB * Math.sqrt(crC * (1 - crC) + p2 * (1 - p2));
+          requiredPerArm = Math.ceil(((t0 + t1) * (t0 + t1)) / ((p2 - crC) * (p2 - crC)));
+          underpowered = minArm < requiredPerArm;
+          progressPct = Math.min(100, (minArm / requiredPerArm) * 100);
+        } else {
+          underpowered = true;
+        }
+
+        if (underpowered) {
+          findings.push({
+            code: "PEG104",
+            severity: "medium",
+            title: lang === "zh"
+              ? "样本量不足 (" + minArm.toLocaleString() + " / " + requiredPerArm.toLocaleString() + " 每组)"
+              : "Underpowered sample (" + minArm.toLocaleString() + " / " + requiredPerArm.toLocaleString() + " per arm)",
+            detail: lang === "zh"
+              ? "尚未达到检测 " + inp.mdePct.toFixed(1) + "% 相对 MDE 的固定周期样本量，请勿提前上线。"
+              : "Below required visitors per arm for " + inp.mdePct.toFixed(1) + "% relative MDE; avoid premature SHIP."
+          });
+        }
+
+        var decision = "HOLD";
+        var reason = "";
+        if (srmFail) {
+          decision = "HOLD";
+          reason = lang === "zh"
+            ? "样本比例失衡 (SRM) 破坏随机分流可靠性；请先排查分流埋点再解读收益。"
+            : "SRM failure invalidates traffic randomization; fix split instrumentation before trusting lift.";
+        } else if (sigRpvDrop || severeGuardrail) {
+          decision = "ROLL_BACK";
+          if (sigRpvDrop && severeGuardrail) {
+            reason = lang === "zh"
+              ? "同时检测到 RPV 显著下降与严重护栏恶化；建议立即回滚。"
+              : "Significant RPV drop and severe guardrail regression detected; roll back immediately.";
+          } else if (sigRpvDrop) {
+            reason = lang === "zh"
+              ? "单访客收入 (RPV) 显著下降；建议回滚实验组。"
+              : "Statistically significant drop in RPV (or conversion); roll back variant.";
+          } else {
+            reason = lang === "zh"
+              ? "退款率或流失率护栏严重恶化，超出安全阈值；建议回滚。"
+              : "Severe refund/churn guardrail breach exceeds safety limit; roll back variant.";
+          }
+        } else if (anyGuardrail) {
+          decision = "HOLD";
+          reason = lang === "zh"
+            ? "护栏指标超过设定回退阈值；请暂缓并排查原因。"
+            : "Guardrail metric regressed past configured threshold; hold and investigate.";
+        } else if (underpowered) {
+          decision = "HOLD";
+          reason = lang === "zh"
+            ? "实验尚未达到计划的固定样本量；请继续收集数据以避免偷看偏差。"
+            : "Experiment has not reached planned fixed-horizon sample size; hold to avoid peeking bias.";
+        } else if (primaryDelta > 0 && primaryP < inp.alpha) {
+          decision = "SHIP";
+          reason = lang === "zh"
+            ? "无 SRM、样本量充足、护栏正常，且核心收益统计显著正向提升；可上线。"
+            : "No SRM, adequately powered, clean guardrails, and statistically significant positive lift.";
+        } else {
+          decision = "HOLD";
+          reason = lang === "zh"
+            ? "在当前显著性水平下结果无统计显著性；建议暂缓或迭代新方案。"
+            : "Result is statistically inconclusive at the configured alpha; hold or iterate.";
+        }
+
+        return {
+          decision: decision,
+          reason: reason,
+          chi2: chi2,
+          srmP: srmP,
+          crC: crC,
+          crV: crV,
+          zConv: zConv,
+          pConv: pConv,
+          ciLowPp: ciLowPp,
+          ciHighPp: ciHighPp,
+          rpvDelta: rpvDelta,
+          rpvRel: rpvC > 0 ? (rpvDelta / rpvC) * 100 : null,
+          pRpv: pRpv,
+          monthlyImpact: monthlyImpact,
+          annualImpact: annualImpact,
+          requiredPerArm: requiredPerArm,
+          minArm: minArm,
+          underpowered: underpowered,
+          progressPct: progressPct,
+          findings: findings
+        };
+      }
+
+      function applyStaticI18n() {
+        document.documentElement.lang = lang;
+        var dict = I18N[lang];
+        var nodes = document.querySelectorAll("[data-i18n]");
+        for (var i = 0; i < nodes.length; i++) {
+          var key = nodes[i].getAttribute("data-i18n");
+          if (dict[key]) {
+            nodes[i].textContent = dict[key];
+          }
+        }
+        el("caveat-box").textContent = dict.caveat;
+        el("btn-en").classList.toggle("active", lang === "en");
+        el("btn-zh").classList.toggle("active", lang === "zh");
+      }
+
+      function render() {
+        var errBox = el("error-banner");
+        var res;
+        try {
+          res = evaluate(readInputs());
+          errBox.style.display = "none";
+          errBox.textContent = "";
+        } catch (err) {
+          errBox.style.display = "block";
+          errBox.textContent = err.message;
+          return;
+        }
+
+        var dict = I18N[lang];
+        var cls = res.decision === "SHIP" ? "ship" : (res.decision === "ROLL_BACK" ? "rollback" : "hold");
+        var vCard = el("verdict-card");
+        vCard.className = "card verdict-card " + cls;
+        var vBadge = el("verdict-badge");
+        vBadge.className = "verdict-badge " + cls;
+        vBadge.textContent = res.decision;
+        el("verdict-reason").textContent = res.reason;
+
+        el("monthly-impact").textContent = fmtCurrency(res.monthlyImpact, 0);
+        el("annual-impact").textContent = fmtCurrency(res.annualImpact, 0) + " " + dict.yr_suffix;
+
+        el("kpi-srm-val").textContent = "p = " + fmtP(res.srmP);
+        el("kpi-srm-sub").textContent = "chi2 = " + res.chi2.toFixed(2);
+        el("kpi-conv-val").textContent = "z = " + res.zConv.toFixed(2);
+        el("kpi-conv-sub").textContent = "p = " + fmtP(res.pConv);
+        el("kpi-ci-val").textContent = "[" + res.ciLowPp.toFixed(2) + ", " + res.ciHighPp.toFixed(2) + "] pp";
+        el("kpi-ci-sub").textContent = (res.crC * 100).toFixed(2) + "% -> " + (res.crV * 100).toFixed(2) + "%";
+        el("kpi-rpv-val").textContent = fmtCurrency(res.rpvDelta, 3);
+        var relStr = res.rpvRel !== null ? " (" + (res.rpvRel >= 0 ? "+" : "") + res.rpvRel.toFixed(1) + "%)" : "";
+        el("kpi-rpv-sub").textContent = "p = " + fmtP(res.pRpv) + relStr;
+
+        el("power-ratio").textContent = res.minArm.toLocaleString("en-US") + " / " + res.requiredPerArm.toLocaleString("en-US") + " (" + res.progressPct.toFixed(1) + "%)";
+        var pBar = el("power-bar");
+        pBar.style.width = res.progressPct.toFixed(1) + "%";
+        pBar.className = res.underpowered ? "progress-fill warn" : "progress-fill";
+        el("power-bar-wrap").setAttribute("aria-valuenow", String(Math.round(res.progressPct)));
+        if (res.underpowered && res.requiredPerArm > 0) {
+          var rem = res.requiredPerArm - res.minArm;
+          el("power-meta").textContent = rem.toLocaleString("en-US") + " " + dict.power_rem;
+        } else {
+          el("power-meta").textContent = dict.power_done;
+        }
+
+        var list = el("findings-list");
+        list.replaceChildren();
+        if (res.findings.length === 0) {
+          var liClean = document.createElement("li");
+          liClean.className = "finding-item clean";
+          var headClean = document.createElement("div");
+          headClean.className = "finding-head";
+          var chipClean = document.createElement("span");
+          chipClean.className = "code-chip";
+          chipClean.textContent = "PASS";
+          var titleClean = document.createElement("span");
+          titleClean.textContent = dict.no_findings_title;
+          headClean.appendChild(chipClean);
+          headClean.appendChild(titleClean);
+          var detailClean = document.createElement("p");
+          detailClean.className = "finding-detail";
+          detailClean.textContent = dict.no_findings_detail;
+          liClean.appendChild(headClean);
+          liClean.appendChild(detailClean);
+          list.appendChild(liClean);
+        } else {
+          for (var i = 0; i < res.findings.length; i++) {
+            var f = res.findings[i];
+            var li = document.createElement("li");
+            li.className = "finding-item " + f.severity;
+            var head = document.createElement("div");
+            head.className = "finding-head";
+            var chip = document.createElement("span");
+            chip.className = "code-chip";
+            chip.textContent = f.code;
+            var title = document.createElement("span");
+            title.textContent = f.title;
+            head.appendChild(chip);
+            head.appendChild(title);
+            var detail = document.createElement("p");
+            detail.className = "finding-detail";
+            detail.textContent = f.detail;
+            li.appendChild(head);
+            li.appendChild(detail);
+            list.appendChild(li);
+          }
+        }
+      }
+
+      function applyPreset(key) {
+        var p = PRESETS[key];
+        el("control-visitors").value = p.controlVisitors;
+        el("variant-visitors").value = p.variantVisitors;
+        el("control-conversions").value = p.controlConversions;
+        el("variant-conversions").value = p.variantConversions;
+        el("control-price").value = p.controlPrice;
+        el("variant-price").value = p.variantPrice;
+        el("monthly-visitors").value = p.monthlyVisitors;
+        el("control-refund").value = p.controlRefund;
+        el("variant-refund").value = p.variantRefund;
+        el("expected-split").value = p.expectedSplit;
+        el("max-guardrail").value = p.maxGuardrail;
+        el("alpha").value = p.alpha;
+        el("power").value = p.power;
+        el("mde-pct").value = p.mdePct;
+        el("control-churn").value = p.controlChurn;
+        el("variant-churn").value = p.variantChurn;
+        el("control-revenue").value = p.controlRevenue;
+        el("variant-revenue").value = p.variantRevenue;
+
+        el("preset-ship").classList.toggle("active", key === "ship");
+        el("preset-srm").classList.toggle("active", key === "srm");
+        el("preset-refund").classList.toggle("active", key === "refund");
+        render();
+      }
+
+      var inputs = document.querySelectorAll("input");
+      for (var i = 0; i < inputs.length; i++) {
+        inputs[i].addEventListener("input", render);
+      }
+
+      el("preset-ship").addEventListener("click", function () { applyPreset("ship"); });
+      el("preset-srm").addEventListener("click", function () { applyPreset("srm"); });
+      el("preset-refund").addEventListener("click", function () { applyPreset("refund"); });
+
+      el("btn-en").addEventListener("click", function () {
+        lang = "en";
+        applyStaticI18n();
+        render();
+      });
+      el("btn-zh").addEventListener("click", function () {
+        lang = "zh";
+        applyStaticI18n();
+        render();
+      });
+
+      applyStaticI18n();
+      applyPreset("ship");
+    }());
+  </script>
+</body>
+</html>
