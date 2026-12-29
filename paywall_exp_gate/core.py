@@ -485,9 +485,12 @@ def evaluate_experiment(data: dict[str, Any]) -> dict[str, Any]:
     net_rpv_v = (rpv_v * (1.0 - refund_v)) if refund_v is not None else None
     net_rpv_delta = (net_rpv_v - net_rpv_c) if (net_rpv_c is not None and net_rpv_v is not None) else None
 
-    # 5. Peeking / underpowered check
+    # 5. Peeking / underpowered check (adjusted for unequal expected_split allocation)
     baseline_for_plan = cr_c if (0.0 < cr_c < 1.0) else None
     underpowered = False
+    required_control = 0
+    required_variant = 0
+    required_total = 0
     if baseline_for_plan is not None and baseline_for_plan * (1.0 + mde_relative) < 1.0:
         plan = plan_sample_size(
             baseline_rate=baseline_for_plan,
@@ -495,11 +498,25 @@ def evaluate_experiment(data: dict[str, Any]) -> dict[str, Any]:
             alpha=alpha,
             power=power,
         )
-        required_per_arm = plan["sample_size_per_arm"]
+        equal_per_arm = plan["sample_size_per_arm"]
+        if abs(split_c - 0.5) < 1e-9:
+            required_control = equal_per_arm
+            required_variant = equal_per_arm
+            required_total = equal_per_arm * 2
+            required_per_arm = equal_per_arm
+        else:
+            alloc_scale = 1.0 / (4.0 * split_c * split_v)
+            scaled_total = int(math.ceil(2.0 * equal_per_arm * alloc_scale))
+            required_control = int(math.ceil(scaled_total * split_c))
+            required_variant = int(math.ceil(scaled_total * split_v))
+            required_total = required_control + required_variant
+            required_per_arm = equal_per_arm
         min_arm_n = min(n_c, n_v)
-        progress_ratio = min(1.0, min_arm_n / required_per_arm) if required_per_arm > 0 else 1.0
-        underpowered = min_arm_n < required_per_arm
-        remaining_per_arm = max(0, required_per_arm - min_arm_n)
+        progress_c = (n_c / required_control) if required_control > 0 else 1.0
+        progress_v = (n_v / required_variant) if required_variant > 0 else 1.0
+        progress_ratio = min(1.0, min(progress_c, progress_v))
+        underpowered = (n_c < required_control) or (n_v < required_variant)
+        remaining_per_arm = max(0, required_control - n_c, required_variant - n_v)
     else:
         required_per_arm = 0
         min_arm_n = min(n_c, n_v)
@@ -514,23 +531,24 @@ def evaluate_experiment(data: dict[str, Any]) -> dict[str, Any]:
                 "severity": "medium",
                 "metric": "power",
                 "title_en": (
-                    f"Underpowered sample ({min_arm_n:,} / {required_per_arm:,} per arm)"
-                    if required_per_arm > 0
+                    f"Underpowered sample (C {n_c:,}/{required_control:,}, V {n_v:,}/{required_variant:,})"
+                    if required_total > 0
                     else "Unable to compute required power sample from extreme baseline rate"
                 ),
                 "title_zh": (
-                    f"样本量不足 ({min_arm_n:,} / {required_per_arm:,} 每组)"
-                    if required_per_arm > 0
+                    f"样本量不足 (对照 {n_c:,}/{required_control:,}, 实验 {n_v:,}/{required_variant:,})"
+                    if required_total > 0
                     else "基准转化率为极端值，无法计算所需样本量"
                 ),
                 "detail_en": (
-                    f"Minimum arm has {min_arm_n:,} visitors, below the {required_per_arm:,} "
-                    f"per arm required for {mde_relative * 100.0:.1f}% relative MDE "
-                    f"(alpha={alpha}, power={power}). Avoid premature SHIP decisions."
+                    f"Observed arms (control={n_c:,}, variant={n_v:,}) are below required allocation "
+                    f"(control={required_control:,}, variant={required_variant:,}, split={split_c:.0%}/{split_v:.0%}) "
+                    f"for {mde_relative * 100.0:.1f}% relative MDE (alpha={alpha}, power={power}). Avoid premature SHIP decisions."
                 ),
                 "detail_zh": (
-                    f"最小实验组仅 {min_arm_n:,} 访客，低于检测 {mde_relative * 100.0:.1f}% 相对 MDE "
-                    f"所需的 {required_per_arm:,} 每组 (alpha={alpha}, power={power})。请勿提前上线。"
+                    f"当前样本 (对照={n_c:,}, 实验={n_v:,}) 低于按 {split_c:.0%}/{split_v:.0%} 分流所需的固定样本量 "
+                    f"(对照={required_control:,}, 实验={required_variant:,})，目标相对 MDE {mde_relative * 100.0:.1f}% "
+                    f"(alpha={alpha}, power={power})。请勿提前上线。"
                 ),
             }
         )
@@ -633,7 +651,9 @@ def evaluate_experiment(data: dict[str, Any]) -> dict[str, Any]:
         },
         "power": {
             "required_per_arm": int(required_per_arm),
-            "required_total": int(required_per_arm * 2),
+            "required_control": int(required_control),
+            "required_variant": int(required_variant),
+            "required_total": int(required_total),
             "min_arm_visitors": int(min_arm_n),
             "remaining_per_arm": int(remaining_per_arm),
             "progress_pct": round(progress_ratio * 100.0, 2),

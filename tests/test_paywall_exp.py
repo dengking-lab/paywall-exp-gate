@@ -337,6 +337,23 @@ class TestCLIAndMCP(unittest.TestCase):
         self.assertEqual(root.attrib["failures"], "0")
         self.assertEqual(root.attrib["skipped"], "1")
 
+    def test_unequal_split_scales_power_requirements(self) -> None:
+        report = evaluate_experiment(
+            {
+                "control_visitors": 18000,
+                "control_conversions": 720,
+                "variant_visitors": 72000,
+                "variant_conversions": 2736,
+                "control_price": 29.0,
+                "variant_price": 39.0,
+                "expected_split": [0.2, 0.8],
+            }
+        )
+        pwr = report["power"]
+        self.assertGreater(pwr["required_total"], pwr["required_per_arm"] * 2)
+        self.assertLess(pwr["required_control"], pwr["required_variant"])
+        self.assertEqual(pwr["required_control"] + pwr["required_variant"], pwr["required_total"])
+
 
 if __name__ == "__main__":
     unittest.main()
